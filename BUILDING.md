@@ -43,6 +43,33 @@ The ISO file will be placed in `builds/amd64/semicode-os-2.0-amd64.iso`.
 
 ## Testing the ISO
 
+### Automated boot test
+
+`scripts/boot-test.sh` boots the ISO in QEMU and runs the verification
+checklist below automatically:
+
+```bash
+sudo apt-get install -y qemu-system-x86 xorriso
+./scripts/boot-test.sh builds/amd64/semicode-os-2.0-amd64.iso
+```
+
+It extracts the kernel and initrd from the ISO and boots them with
+`semicode.selftest=1`. That flag starts `semicode-selftest.service` inside the
+live session. The service checks the desktop, branding and every bundled tool,
+reports `PASS`/`FAIL` lines on the serial console, then powers the VM off. The
+script exits non-zero if any check fails. The full serial log is saved to
+`builds/boot-test/serial.log`.
+
+It uses KVM when `/dev/kvm` is available. Without KVM it falls back to
+software emulation, which is much slower. Tune it with `BOOT_TEST_TIMEOUT`,
+`BOOT_TEST_MEMORY` and `BOOT_TEST_CPUS`. Direct kernel boot skips GRUB, so
+this tests the live system, not the ISO's bootloader.
+
+On a normal boot the self-test service does nothing. To run the checks by hand
+in a live session, use `sudo semicode-selftest`.
+
+### Manual testing
+
 Boot the ISO in QEMU:
 
 ```bash
@@ -55,7 +82,8 @@ qemu-system-x86_64 \
 
 ## Verification Checklist
 
-After booting the live session, verify:
+The boot test automates the command checks below. After booting the live
+session, also verify by eye:
 
 - [ ] GNOME desktop loads with dark theme
 - [ ] Terminal opens with Catppuccin Mocha colors and JetBrains Mono font
@@ -69,12 +97,16 @@ After booting the live session, verify:
 - [ ] `rustc --version` works
 - [ ] Dock shows pinned apps at the bottom
 - [ ] SemiCode wallpaper is set
-- [ ] `semicode-ai-setup` shows all tools
+- [ ] `semicode-ai-setup --status` shows all tools installed
 
 ## CI/CD
 
-- **Tag push** (`v*`): Builds ISO and creates a draft GitHub Release
-- **Weekly** (Monday 4am UTC): Builds ISO and uploads as artifact
+- **Tag push** (`v*`): Builds ISO, runs the boot test, and creates a draft
+  GitHub Release only if the boot test passes
+- **Weekly** (Monday 4am UTC): Builds ISO, runs the boot test, and uploads the
+  ISO as an artifact
+- **`build/**` branches / manual**: Builds a test ISO and runs the boot test
+- The boot test's serial log is uploaded as the `boot-test-log-*` artifact
 - **PR validation**: Runs shellcheck, validates package lists and configs
 
 ## Project Structure
@@ -90,7 +122,8 @@ etc/
       etc/dconf/           # GNOME dconf settings
       etc/skel/            # Default user home files
       usr/share/           # Desktop entries, wallpapers, themes, icons
-      usr/local/bin/       # Helper scripts
+      usr/local/bin/       # User helpers (semicode-ai-setup)
+      usr/local/sbin/      # Admin helpers (semicode-selftest)
     includes.binary/       # Files overlaid into the ISO
       .disk/info           # ISO metadata
 ```

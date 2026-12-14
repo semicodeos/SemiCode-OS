@@ -26,7 +26,9 @@ else
 fi
 
 # PATH additions
-export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/cargo/bin:$PATH"
+# (System Rust lives in /opt/cargo; /usr/local/bin has wrappers that set
+# RUSTUP_HOME, so /opt/cargo/bin is deliberately not on PATH.)
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 # Aliases — Git
 alias gs='git status'
@@ -48,6 +50,11 @@ alias grep='rg 2>/dev/null || grep --color=auto'
 # Aliases — AI tools
 alias cc='claude'
 alias cx='codex'
+
+# AI tool API keys saved by semicode-ai-setup
+if [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/semicode/ai-keys.env" ]; then
+    . "${XDG_CONFIG_HOME:-$HOME/.config}/semicode/ai-keys.env"
+fi
 
 # Enable color support
 if [ -x /usr/bin/dircolors ]; then

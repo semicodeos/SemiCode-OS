@@ -1,0 +1,21 @@
+[Unit]
+Description=SemiCode OS automated self-test (CI boot test)
+Documentation=file:///usr/local/sbin/semicode-selftest
+# Only runs when the boot test asks for it; a normal boot skips this unit.
+ConditionKernelCommandLine=semicode.selftest=1
+# No ordering against graphical.target/multi-user.target: multi-user.target
+# is implicitly ordered after units it wants, so that would be a cycle and
+# systemd would drop this unit. The script waits for boot to finish itself.
+After=docker.service
+
+[Service]
+# Type=exec, not oneshot: the script waits for boot to finish
+# (systemctl is-system-running --wait), which would deadlock if this unit
+# itself held up the boot transaction.
+Type=exec
+ExecStart=/usr/local/sbin/semicode-selftest
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -17,6 +17,8 @@ jobs:
         run: |
           find scripts/ -name '*.sh' -exec shellcheck {} +
           find etc/config/hooks/ -name '*.hook.chroot' -exec shellcheck {} +
+          shellcheck etc/config/includes.chroot/usr/local/bin/* \
+            etc/config/includes.chroot/usr/local/sbin/*
 
       - name: Validate package lists
         run: |
@@ -44,3 +46,15 @@ jobs:
             fi
           done
           echo "Auto scripts are executable."
+
+      - name: Check helper scripts are executable
+        run: |
+          for f in scripts/*.sh etc/config/hooks/live/*.hook.chroot \
+                   etc/config/includes.chroot/usr/local/bin/* \
+                   etc/config/includes.chroot/usr/local/sbin/*; do
+            if [ ! -x "$f" ]; then
+              echo "Error: $f is not executable"
+              exit 1
+            fi
+          done
+          echo "Helper scripts are executable."
