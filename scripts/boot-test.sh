@@ -128,8 +128,8 @@ START=$SECONDS
 RESULT_SEEN_AT=""
 while kill -0 "$QEMU_PID" 2>/dev/null; do
     # Fail fast if the boot is clearly dead rather than waiting for the timeout.
-    if grep -qE 'Kernel panic - not syncing|\(initramfs\) ?$|BusyBox .* built-in shell' "$LOG"; then
-        echo "==> Boot failed (kernel panic or initramfs emergency shell); stopping QEMU"
+    if grep -qE 'Kernel panic - not syncing|\(initramfs\) ?$|BusyBox .* built-in shell|Unable to find a medium containing a live file system' "$LOG"; then
+        echo "==> Boot failed (kernel panic, live medium not found, or initramfs shell); stopping QEMU"
         break
     fi
     if [ -z "$RESULT_SEEN_AT" ] && grep -q 'SEMICODE-SELFTEST-RESULT:' "$LOG"; then

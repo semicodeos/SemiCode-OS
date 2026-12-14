@@ -3,6 +3,12 @@ set -e
 
 # Variables are exported by build.sh before this script runs
 
+# Debian's live-build only produces the live-boot layout: the kernel and
+# filesystem.squashfs go under /live on the ISO. SemiCode boots with casper,
+# which looks in /casper by default, so point it at /live with
+# live-media-path. (live-config, also pulled in by live-build, only runs
+# with boot=live, so it stays inactive.)
+
 lb config noauto \
     --mode ubuntu \
     --distribution "${SEMICODE_PARENT_DISTRO}" \
@@ -26,7 +32,7 @@ lb config noauto \
     --iso-volume "SemiCode OS ${SEMICODE_VERSION}" \
     --iso-publisher "SemiCode Project" \
     --memtest none \
-    --bootappend-live "boot=casper quiet splash" \
+    --bootappend-live "boot=casper live-media-path=live quiet splash" \
     --linux-flavours generic \
     --security true \
     "${@}"
