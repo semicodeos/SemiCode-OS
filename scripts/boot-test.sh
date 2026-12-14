@@ -171,7 +171,7 @@ if printf '%s\n' "$RESULTS" | grep -q '^SEMICODE-SELFTEST-RESULT: PASS'; then
 fi
 
 echo "Boot test FAILED"
-if ! printf '%s\n' "$RESULTS" | grep -q '^SEMICODE-SELFTEST-START'; then
+if ! printf '%s\n' "$RESULTS" | grep -qE '^SEMICODE-SELFTEST(-START|-INFO|:)'; then
     echo "The self-test never started. Last 60 lines of the serial log:"
     tr -d '\r' <"$LOG" | tail -n 60
 fi

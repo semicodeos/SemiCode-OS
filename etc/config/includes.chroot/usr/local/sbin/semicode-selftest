@@ -86,11 +86,11 @@ else
     fail wallpaper "/usr/share/backgrounds/semicode/default-dark.png missing"
 fi
 
-theme=$(plymouth-set-default-theme 2>/dev/null || true)
-if [ "$theme" = semicode ]; then
+theme=$(readlink -f /usr/share/plymouth/themes/default.plymouth 2>/dev/null || true)
+if [ "$theme" = /usr/share/plymouth/themes/semicode/semicode.plymouth ]; then
     pass plymouth-theme "semicode"
 else
-    fail plymouth-theme "default theme is '${theme:-unknown}'"
+    fail plymouth-theme "default.plymouth points to '${theme:-nothing}'"
 fi
 
 if [ -f "/home/${LIVE_USER}/.bashrc" ] && grep -q 'SemiCode OS' "/home/${LIVE_USER}/.bashrc"; then

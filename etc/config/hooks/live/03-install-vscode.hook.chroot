@@ -29,7 +29,17 @@ apt-get install -y calamares || echo "WARNING: calamares not available, skipping
 export RUSTUP_HOME=/opt/rustup
 export CARGO_HOME=/opt/cargo
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
-ln -sf /opt/cargo/bin/* /usr/local/bin/
+# The binaries in /opt/cargo/bin are rustup proxies that need RUSTUP_HOME to
+# find the toolchain; without it they look in ~/.rustup and fail. Install
+# small wrappers instead of symlinks so rustc/cargo work for every user and
+# every program (terminals, VS Code, scripts) without extra environment.
+for bin in /opt/cargo/bin/*; do
+    name=$(basename "$bin")
+    # shellcheck disable=SC2016  # $ must reach the wrapper unexpanded
+    printf '#!/bin/sh\nexport RUSTUP_HOME="${RUSTUP_HOME:-/opt/rustup}"\nexec %s "$@"\n' "$bin" \
+        > "/usr/local/bin/${name}"
+    chmod 0755 "/usr/local/bin/${name}"
+done
 
 # Install eza (modern ls replacement) via binary release
 EZA_VERSION="0.20.14"

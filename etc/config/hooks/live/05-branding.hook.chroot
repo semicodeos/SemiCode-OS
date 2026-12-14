@@ -2,10 +2,16 @@
 set -euo pipefail
 echo ">>> [05] Applying SemiCode branding..."
 
-# Set Plymouth theme
-if [ -d /usr/share/plymouth/themes/semicode ] && command -v plymouth-set-default-theme >/dev/null; then
-    plymouth-set-default-theme semicode
+# Set Plymouth theme. Ubuntu selects it through the default.plymouth
+# alternative; it does not ship plymouth-set-default-theme.
+THEME=/usr/share/plymouth/themes/semicode/semicode.plymouth
+if [ -f "$THEME" ]; then
+    update-alternatives --install /usr/share/plymouth/themes/default.plymouth \
+        default.plymouth "$THEME" 200
+    update-alternatives --set default.plymouth "$THEME"
     update-initramfs -u
+else
+    echo "WARNING: $THEME missing; boot splash not set"
 fi
 
 # Set GRUB theme

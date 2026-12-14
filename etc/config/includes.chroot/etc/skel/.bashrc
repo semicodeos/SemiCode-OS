@@ -26,7 +26,9 @@ else
 fi
 
 # PATH additions
-export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/cargo/bin:$PATH"
+# (System Rust lives in /opt/cargo; /usr/local/bin has wrappers that set
+# RUSTUP_HOME, so /opt/cargo/bin is deliberately not on PATH.)
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 # Aliases — Git
 alias gs='git status'
