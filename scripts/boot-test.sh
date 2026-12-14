@@ -3,8 +3,8 @@
 #
 #   ./scripts/boot-test.sh [ISO]      (default: builds/amd64/*.iso)
 #
-# The kernel and initrd are extracted from the ISO and booted directly with
-# semicode.selftest=1 on the command line, which starts
+# The kernel, initrd and boot options are taken from the ISO's GRUB live
+# entry and booted directly, adding semicode.selftest=1 to the command line, which starts
 # semicode-selftest.service inside the live session. It runs the BUILDING.md
 # checklist, prints results to the serial console and powers off. This
 # script captures the serial log and exits 0 only if every check passed.
@@ -56,24 +56,43 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Find a file under /casper whose name starts with $1 (e.g. vmlinuz, initrd).
-iso_find() {
-    xorriso -indev "$ISO" -find /casper -type f -name "$1*" -- 2>/dev/null \
-        | sed -n "s/^'\(.*\)'$/\1/p" | head -n 1
-}
-
 echo "==> ISO: $ISO"
-KERNEL_PATH=$(iso_find vmlinuz)
-INITRD_PATH=$(iso_find initrd)
-if [ -z "$KERNEL_PATH" ] || [ -z "$INITRD_PATH" ]; then
-    echo "Error: could not find /casper/vmlinuz* and /casper/initrd* in the ISO" >&2
-    xorriso -indev "$ISO" -lsd '/casper/*' 2>/dev/null >&2 || true
+
+# Boot exactly what the ISO's GRUB live entry boots: take the kernel, initrd
+# and kernel options from the first linux/initrd lines in /boot/grub/grub.cfg.
+if ! xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$WORK/grub.cfg" >/dev/null 2>&1; then
+    echo "Error: /boot/grub/grub.cfg not found in the ISO. Top-level contents:" >&2
+    xorriso -indev "$ISO" -lsd '/*' 2>/dev/null >&2 || true
     exit 1
 fi
+LINUX_LINE=$(grep -m1 -E '^[[:space:]]*linux[[:space:]]' "$WORK/grub.cfg" || true)
+INITRD_LINE=$(grep -m1 -E '^[[:space:]]*initrd[[:space:]]' "$WORK/grub.cfg" || true)
+read -r _ KERNEL_PATH GRUB_ARGS <<<"$LINUX_LINE" || true
+read -r _ INITRD_PATH _ <<<"$INITRD_LINE" || true
+if [ -z "${KERNEL_PATH:-}" ] || [ -z "${INITRD_PATH:-}" ]; then
+    echo "Error: no linux/initrd lines in the ISO's /boot/grub/grub.cfg:" >&2
+    cat "$WORK/grub.cfg" >&2
+    exit 1
+fi
+
+# Keep GRUB's options, minus the splash screen and anything that needs GRUB
+# variables (e.g. findiso=${iso_path}).
+BOOT_ARGS=""
+for arg in ${GRUB_ARGS:-}; do
+    case "$arg" in
+        quiet|splash|---|*'$'*) ;;
+        *) BOOT_ARGS="${BOOT_ARGS:+$BOOT_ARGS }$arg" ;;
+    esac
+done
+
 echo "==> Kernel: $KERNEL_PATH  Initrd: $INITRD_PATH"
-xorriso -osirrox on -indev "$ISO" \
-    -extract "$KERNEL_PATH" "$WORK/vmlinuz" \
-    -extract "$INITRD_PATH" "$WORK/initrd" >/dev/null 2>&1
+echo "==> GRUB boot options: ${BOOT_ARGS:-(none)}"
+if ! xorriso -osirrox on -indev "$ISO" \
+        -extract "$KERNEL_PATH" "$WORK/vmlinuz" \
+        -extract "$INITRD_PATH" "$WORK/initrd" >/dev/null 2>&1; then
+    echo "Error: could not extract $KERNEL_PATH / $INITRD_PATH from the ISO" >&2
+    exit 1
+fi
 chmod u+w "$WORK/vmlinuz" "$WORK/initrd"
 
 ACCEL=(-accel tcg -cpu max)
@@ -89,7 +108,7 @@ TIMEOUT="${BOOT_TEST_TIMEOUT:-$DEFAULT_TIMEOUT}"
 
 # noprompt: don't wait for "remove the disc and press ENTER" at poweroff.
 # panic=10: reboot on kernel panic, which -no-reboot turns into QEMU exiting.
-APPEND="boot=casper noprompt panic=10 console=tty0 console=ttyS0,115200n8 \
+APPEND="${BOOT_ARGS} noprompt panic=10 console=tty0 console=ttyS0,115200n8 \
 semicode.selftest=1 semicode.selftest.poweroff=1 systemd.show_status=1"
 
 echo "==> Booting (timeout ${TIMEOUT}s, ${MEMORY} MiB, ${CPUS} CPUs); serial log: $LOG"
