@@ -47,7 +47,7 @@ mkdir -p "$(dirname "$LOG")"
 
 WORK=$(mktemp -d)
 QEMU_PID=""
-# shellcheck disable=SC2317  # invoked via trap
+# shellcheck disable=SC2317,SC2329  # invoked via trap
 cleanup() {
     if [ -n "$QEMU_PID" ] && kill -0 "$QEMU_PID" 2>/dev/null; then
         kill "$QEMU_PID" 2>/dev/null || true
