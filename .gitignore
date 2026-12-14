@@ -5,6 +5,6 @@ tmp/
 cache/
 chroot/
 binary/
-local/
+/local/
 *.log
 .claude/

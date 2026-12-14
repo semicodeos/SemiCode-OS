@@ -1,0 +1,229 @@
+#!/bin/bash
+# semicode-ai-setup — check and configure the AI coding tools shipped with
+# SemiCode OS (Claude Code, OpenAI Codex CLI, Aider).
+#
+#   semicode-ai-setup            interactive setup
+#   semicode-ai-setup --status   show installed tools and configured keys
+#   semicode-ai-setup --check    non-interactive; exit 1 if a tool is missing
+#
+# API keys are stored in ~/.config/semicode/ai-keys.env (mode 600), which
+# the default ~/.bashrc sources on every new shell.
+set -uo pipefail
+
+VERSION="2.0"
+KEYS_FILE="${SEMICODE_AI_KEYS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/semicode/ai-keys.env}"
+
+# tool name | command | what it is
+TOOLS=(
+    "Claude Code|claude|Anthropic's agentic coding CLI"
+    "Codex CLI|codex|OpenAI's coding agent CLI"
+    "Aider|aider|AI pair programming in your terminal"
+)
+
+# env var | provider | used by
+KEYS=(
+    "ANTHROPIC_API_KEY|Anthropic|Claude Code, Aider"
+    "OPENAI_API_KEY|OpenAI|Codex CLI, Aider"
+)
+
+if [ -t 1 ]; then
+    B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; RED=$'\033[31m'; YEL=$'\033[33m'; RST=$'\033[0m'
+else
+    B=""; DIM=""; GRN=""; RED=""; YEL=""; RST=""
+fi
+
+usage() {
+    cat <<EOF
+Usage: semicode-ai-setup [OPTION]
+
+Check and configure the AI coding tools that ship with SemiCode OS.
+
+With no option, runs an interactive setup.
+
+  -s, --status    show installed tools and which API keys are configured
+  -c, --check     check every tool runs; exit 1 if any is missing (no prompts)
+  -h, --help      show this help
+  -V, --version   show version
+
+API keys are saved to ${KEYS_FILE}
+EOF
+}
+
+# Print the first line of a tool's --version output, or nothing if it fails.
+tool_version() {
+    local out
+    out=$(timeout 30 "$1" --version 2>/dev/null </dev/null) || return 1
+    out=${out%%$'\n'*}
+    [ -n "$out" ] || return 1
+    printf '%s\n' "$out"
+}
+
+# Show the stored or exported value of a key, masked: sk-a…wxyz
+key_status() {
+    local var=$1 val
+    val=$(saved_key "$var")
+    [ -n "$val" ] || val=${!var:-}
+    if [ -z "$val" ]; then
+        printf '%s\n' "${DIM}not set${RST}"
+    elif [ "${#val}" -le 12 ]; then
+        printf '%s\n' "${GRN}set${RST}"
+    else
+        printf '%s\n' "${GRN}set${RST} ${DIM}(${val:0:4}…${val: -4})${RST}"
+    fi
+}
+
+# Read a key's value from the keys file without sourcing it.
+saved_key() {
+    local var=$1 line
+    [ -r "$KEYS_FILE" ] || return 0
+    line=$(grep -E "^export ${var}=" "$KEYS_FILE" | tail -n 1) || return 0
+    line=${line#export "${var}"=}
+    # Values are written with printf %q; undo the quoting safely.
+    eval "printf '%s\n' ${line}" 2>/dev/null || true
+}
+
+# Save (or, with an empty value, remove) a key in the keys file.
+save_key() {
+    local var=$1 val=$2 dir tmp
+    dir=$(dirname "$KEYS_FILE")
+    mkdir -p "$dir" && chmod 700 "$dir"
+    tmp=$(mktemp "${dir}/.ai-keys.XXXXXX") || return 1
+    chmod 600 "$tmp"
+    {
+        echo "# SemiCode OS AI tool keys — written by semicode-ai-setup."
+        echo "# Sourced by ~/.bashrc. Keep this file private (mode 600)."
+        if [ -r "$KEYS_FILE" ]; then
+            grep -vE "^export ${var}=|^# SemiCode OS AI tool keys|^# Sourced by ~/.bashrc" "$KEYS_FILE" || true
+        fi
+        if [ -n "$val" ]; then
+            printf 'export %s=%q\n' "$var" "$val"
+        fi
+    } > "$tmp"
+    mv -f "$tmp" "$KEYS_FILE"
+}
+
+print_status() {
+    local entry name cmd ver missing=0
+    echo "${B}AI coding tools${RST}"
+    for entry in "${TOOLS[@]}"; do
+        IFS='|' read -r name cmd _ <<<"$entry"
+        if ! command -v "$cmd" >/dev/null 2>&1; then
+            printf '  %s✗%s %-12s %s\n' "$RED" "$RST" "$name" "${RED}not installed${RST} ${DIM}(${cmd})${RST}"
+            missing=1
+        elif ver=$(tool_version "$cmd"); then
+            printf '  %s✓%s %-12s %s\n' "$GRN" "$RST" "$name" "$ver"
+        else
+            printf '  %s✗%s %-12s %s\n' "$RED" "$RST" "$name" "${RED}installed but '${cmd} --version' failed${RST}"
+            missing=1
+        fi
+    done
+    echo
+    echo "${B}API keys${RST} ${DIM}(${KEYS_FILE})${RST}"
+    local var provider usedby
+    for entry in "${KEYS[@]}"; do
+        IFS='|' read -r var provider usedby <<<"$entry"
+        printf '  %-18s %s %s\n' "$var" "$(key_status "$var")" "${DIM}— ${usedby}${RST}"
+    done
+    return "$missing"
+}
+
+run_check() {
+    local entry cmd ver failed=0
+    for entry in "${TOOLS[@]}"; do
+        IFS='|' read -r _ cmd _ <<<"$entry"
+        if ver=$(tool_version "$cmd"); then
+            echo "ok   ${cmd}: ${ver}"
+        else
+            echo "FAIL ${cmd}: not installed or '${cmd} --version' failed"
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+ask_yes() {
+    local reply
+    read -r -p "$1 [y/N] " reply || return 1
+    [[ "$reply" =~ ^[Yy] ]]
+}
+
+configure_key() {
+    local var=$1 provider=$2 url=$3 val
+    echo
+    echo "${B}${provider} API key${RST} (${var})"
+    echo "  Create one at ${url}"
+    echo "  Leave empty to keep the current value, or type 'clear' to remove it."
+    read -r -s -p "  Paste key: " val || { echo; return; }
+    echo
+    case "$val" in
+        "") echo "  ${DIM}Unchanged.${RST}" ;;
+        clear) save_key "$var" "" && echo "  Removed ${var}." ;;
+        *)
+            if [[ "$val" =~ [[:space:]] ]]; then
+                echo "  ${RED}That key contains spaces — not saved.${RST}"
+                return
+            fi
+            save_key "$var" "$val" && echo "  ${GRN}Saved ${var}.${RST}"
+            ;;
+    esac
+}
+
+interactive() {
+    echo
+    echo "  ${B}SemiCode OS — AI tools setup${RST}"
+    echo
+    print_status
+    echo
+
+    echo "${B}1. Claude Code${RST}"
+    echo "  Claude Code can sign in with your Claude account (Pro/Max/Team/Enterprise)"
+    echo "  the first time you run 'claude', or use an Anthropic API key."
+    if command -v claude >/dev/null 2>&1 && ask_yes "  Start Claude Code now to sign in?"; then
+        echo "  ${DIM}Launching 'claude' — type /exit when you are done.${RST}"
+        claude || true
+    fi
+    if ask_yes "  Set an Anthropic API key (also used by Aider)?"; then
+        configure_key ANTHROPIC_API_KEY Anthropic "https://console.anthropic.com/settings/keys"
+    fi
+    echo
+
+    echo "${B}2. Codex CLI${RST}"
+    echo "  Codex can sign in with your ChatGPT account ('codex login') or use an OpenAI API key."
+    if command -v codex >/dev/null 2>&1 && ask_yes "  Run 'codex login' now?"; then
+        codex login || echo "  ${YEL}'codex login' did not finish; you can run it again later.${RST}"
+    fi
+    if ask_yes "  Set an OpenAI API key (also used by Aider)?"; then
+        configure_key OPENAI_API_KEY OpenAI "https://platform.openai.com/api-keys"
+    fi
+    echo
+
+    echo "${B}3. Aider${RST}"
+    echo "  Aider uses the API keys above. Start it inside a git repo with:"
+    echo "    aider --model sonnet     ${DIM}# Anthropic${RST}"
+    echo "    aider --model gpt-4o     ${DIM}# OpenAI${RST}"
+    echo
+
+    print_status || true
+    echo
+    if grep -qw 'boot=casper' /proc/cmdline 2>/dev/null; then
+        echo "${YEL}You are in the live session: keys and sign-ins are lost on reboot.${RST}"
+        echo "${YEL}Install SemiCode OS to keep them.${RST}"
+    fi
+    echo "Open a new terminal (or run: source ${KEYS_FILE}) to load saved keys."
+    echo "Shortcuts: ${B}cc${RST} = claude, ${B}cx${RST} = codex"
+}
+
+case "${1:-}" in
+    -h|--help) usage ;;
+    -V|--version) echo "semicode-ai-setup ${VERSION}" ;;
+    -s|--status) print_status ;;
+    -c|--check) run_check ;;
+    "")
+        if [ ! -t 0 ]; then
+            echo "semicode-ai-setup: no terminal; use --status or --check." >&2
+            exit 2
+        fi
+        interactive
+        ;;
+    *) echo "semicode-ai-setup: unknown option '$1'" >&2; usage >&2; exit 2 ;;
+esac

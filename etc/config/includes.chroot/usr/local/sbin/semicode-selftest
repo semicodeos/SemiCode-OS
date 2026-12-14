@@ -1,0 +1,154 @@
+#!/bin/bash
+# semicode-selftest — automated version of the BUILDING.md verification
+# checklist, run inside a booted SemiCode OS live session.
+#
+# Started by semicode-selftest.service only when the kernel command line
+# contains semicode.selftest=1 (the CI boot test sets it). Results go to the
+# serial console as machine-readable lines:
+#
+#   SEMICODE-SELFTEST: PASS <check> — <detail>
+#   SEMICODE-SELFTEST: FAIL <check> — <detail>
+#   SEMICODE-SELFTEST-RESULT: PASS|FAIL <passed>/<total>
+#
+# With semicode.selftest.poweroff=1 the machine powers off when done.
+set -uo pipefail
+
+LOG=/var/log/semicode-selftest.log
+SERIAL=/dev/ttyS0
+
+out() {
+    printf '%s\n' "$*" >>"$LOG"
+    printf '%s\n' "$*"
+    if [ -w "$SERIAL" ]; then printf '%s\r\n' "$*" >"$SERIAL" 2>/dev/null || true; fi
+}
+
+PASSED=0
+TOTAL=0
+# Details are flattened to one line so each result stays one serial line.
+pass() { local d=${2:-ok}; TOTAL=$((TOTAL + 1)); PASSED=$((PASSED + 1)); out "SEMICODE-SELFTEST: PASS $1 — ${d//$'\n'/ }"; }
+fail() { local d=${2:-failed}; TOTAL=$((TOTAL + 1)); out "SEMICODE-SELFTEST: FAIL $1 — ${d//$'\n'/ }"; }
+
+# The live user is created by casper from /etc/casper.conf.
+LIVE_USER=semicode
+if [ -r /etc/casper.conf ]; then
+    # shellcheck disable=SC1091
+    LIVE_USER=$(. /etc/casper.conf; echo "${USERNAME:-semicode}")
+fi
+
+# Run a command as the live user with a login environment, so PATH is what
+# a user opening a terminal would get.
+as_user() {
+    timeout 60 runuser -u "$LIVE_USER" -- env -i \
+        HOME="/home/${LIVE_USER}" USER="$LIVE_USER" LOGNAME="$LIVE_USER" \
+        PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        bash -c "$1" </dev/null 2>&1
+}
+
+check_cmd() {
+    local name=$1 cmd=$2 output
+    if output=$(as_user "$cmd"); then
+        pass "$name" "$(printf '%s' "$output" | head -n 1)"
+    else
+        fail "$name" "'$cmd' failed: $(printf '%s' "$output" | tail -n 1)"
+    fi
+}
+
+: >"$LOG"
+out "SEMICODE-SELFTEST-START $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+# Wait for boot to settle (degraded is fine; failed units are reported below).
+state=$(timeout 300 systemctl is-system-running --wait 2>/dev/null) || true
+out "SEMICODE-SELFTEST-INFO system state: ${state:-timeout}"
+
+# --- Live session ---------------------------------------------------------
+if id "$LIVE_USER" >/dev/null 2>&1; then
+    pass live-user "$LIVE_USER exists"
+else
+    fail live-user "user '$LIVE_USER' was not created by casper"
+fi
+
+# --- Desktop ---------------------------------------------------------------
+if systemctl is-active --quiet gdm.service 2>/dev/null || systemctl is-active --quiet gdm3.service 2>/dev/null; then
+    pass gdm "display manager is running"
+else
+    fail gdm "gdm is not active ($(systemctl is-active gdm.service 2>&1))"
+fi
+
+if [ -f /etc/dconf/db/semicode ]; then
+    pass dconf-db "/etc/dconf/db/semicode compiled"
+else
+    fail dconf-db "/etc/dconf/db/semicode missing (dconf compile did not run)"
+fi
+
+if [ -f /usr/share/backgrounds/semicode/default-dark.png ]; then
+    pass wallpaper "SemiCode wallpaper present"
+else
+    fail wallpaper "/usr/share/backgrounds/semicode/default-dark.png missing"
+fi
+
+theme=$(plymouth-set-default-theme 2>/dev/null || true)
+if [ "$theme" = semicode ]; then
+    pass plymouth-theme "semicode"
+else
+    fail plymouth-theme "default theme is '${theme:-unknown}'"
+fi
+
+if [ -f "/home/${LIVE_USER}/.bashrc" ] && grep -q 'SemiCode OS' "/home/${LIVE_USER}/.bashrc"; then
+    pass skel-bashrc "SemiCode .bashrc installed for $LIVE_USER"
+else
+    fail skel-bashrc "SemiCode .bashrc not in /home/${LIVE_USER}"
+fi
+
+# --- AI tools ----------------------------------------------------------------
+check_cmd claude "claude --version"
+check_cmd codex "codex --version"
+check_cmd aider "aider --version"
+check_cmd semicode-ai-setup "semicode-ai-setup --check"
+
+# --- Developer toolkit ---------------------------------------------------------
+check_cmd code "code --version"
+check_cmd git "git --version"
+check_cmd gh "gh --version"
+check_cmd nvim "nvim --version"
+check_cmd node "node --version"
+check_cmd npm "npm --version"
+check_cmd python3 "python3 --version"
+check_cmd go "go version"
+check_cmd rustc "rustc --version"
+check_cmd cargo "cargo --version"
+check_cmd java "java -version"
+check_cmd ruby "ruby --version"
+check_cmd php "php --version"
+check_cmd lua "lua5.4 -v"
+check_cmd eza "eza --version"
+
+# --- Containers & infrastructure ------------------------------------------------
+check_cmd docker "docker --version"
+check_cmd podman "podman --version"
+check_cmd kubectl "kubectl version --client"
+check_cmd helm "helm version --short"
+check_cmd terraform "terraform -version"
+
+if systemctl is-active --quiet docker.service 2>/dev/null; then
+    pass docker-daemon "docker.service active"
+else
+    fail docker-daemon "docker.service is $(systemctl is-active docker.service 2>&1)"
+fi
+
+# --- Failed units (informational) -------------------------------------------------
+failed_units=$(systemctl list-units --state=failed --no-legend --plain 2>/dev/null | awk '{print $1}' | tr '\n' ' ')
+out "SEMICODE-SELFTEST-INFO failed units: ${failed_units:-none}"
+
+if [ "$PASSED" -eq "$TOTAL" ]; then
+    out "SEMICODE-SELFTEST-RESULT: PASS ${PASSED}/${TOTAL}"
+    rc=0
+else
+    out "SEMICODE-SELFTEST-RESULT: FAIL ${PASSED}/${TOTAL}"
+    rc=1
+fi
+
+if grep -qw 'semicode.selftest.poweroff=1' /proc/cmdline; then
+    sync
+    systemctl --no-block poweroff
+fi
+exit "$rc"
