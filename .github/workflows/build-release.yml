@@ -42,6 +42,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 xorriso
+          # builds/ was created by root inside the builder container.
+          sudo chown -R "$(id -u):$(id -g)" builds
           ./scripts/boot-test.sh
 
       - name: Upload boot test serial log
