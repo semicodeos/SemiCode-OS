@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+echo ">>> [07] Enabling the boot self-test service..."
+
+# The unit is gated on semicode.selftest=1 on the kernel command line, so it
+# is a no-op on normal boots. scripts/boot-test.sh sets that flag.
+systemctl enable semicode-selftest.service
+
+echo ">>> [07] Self-test service enabled."

@@ -10,6 +10,7 @@ SemiCode OS v2 is a customized Ubuntu 24.04 LTS desktop pre-loaded with AI codin
 - Claude Code CLI
 - OpenAI Codex CLI
 - Aider (AI pair programming)
+- `semicode-ai-setup`: checks the tools and walks you through sign-in and API keys
 
 **Developer Environment:**
 - VS Code with essential extensions

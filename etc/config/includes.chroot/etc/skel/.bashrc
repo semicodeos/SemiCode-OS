@@ -49,6 +49,11 @@ alias grep='rg 2>/dev/null || grep --color=auto'
 alias cc='claude'
 alias cx='codex'
 
+# AI tool API keys saved by semicode-ai-setup
+if [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/semicode/ai-keys.env" ]; then
+    . "${XDG_CONFIG_HOME:-$HOME/.config}/semicode/ai-keys.env"
+fi
+
 # Enable color support
 if [ -x /usr/bin/dircolors ]; then
     test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
